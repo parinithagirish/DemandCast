@@ -5,7 +5,7 @@ import os
 
 st.set_page_config(
     page_title="DemandCast | AI Intelligence",
-    page_icon="📊",
+    page_icon="📈",
     layout="wide"
 )
 
@@ -13,168 +13,111 @@ DATA = "data"
 
 @st.cache_data
 def load_data():
-    return {
-        "inventory": pd.read_csv(f"{DATA}/inventory_recommendations.csv"),
-        "predictions": pd.read_csv(f"{DATA}/probabilistic_predictions.csv"),
-        "comparison": pd.read_csv(f"{DATA}/model_comparison.csv")
-    }
+    inventory = pd.read_csv(f"{DATA}/inventory_recommendations.csv")
+    comparison = pd.read_csv(f"{DATA}/model_comparison.csv")
+    forecast = pd.read_csv(f"{DATA}/forecast_summary.csv")
+    return inventory, comparison, forecast
 
-data = load_data()
-inventory = data["inventory"]
-predictions = data["predictions"]
-comparison = data["comparison"]
+inventory, comparison, forecast = load_data()
 
 st.markdown("""
 <style>
-.stApp {background-color: #0b1120; color: #f1f5f9;}
-[data-testid="stSidebar"] {background-color: #111c31;}
-.metric-card {
-    background: #17243b;
-    padding: 20px;
+.stApp {background-color: #0b1220; color: #f1f5f9;}
+[data-testid="stMetric"] {
+    background: #172337;
+    padding: 18px;
     border-radius: 12px;
-    border: 1px solid #293b58;
+    border: 1px solid #263750;
 }
-h1, h2, h3 {color: #e2e8f0;}
 </style>
 """, unsafe_allow_html=True)
 
-st.title("📊 DemandCast")
-st.caption("AI-powered demand forecasting & inventory intelligence")
+st.title("📈 DemandCast")
+st.caption("AI-Powered Demand Forecasting & Inventory Intelligence")
 
 st.divider()
 
-# SIDEBAR
-st.sidebar.title("Control Center")
+# KPI metrics
+total_products = len(inventory)
+total_orders = int(inventory["recommended_order"].sum())
+low_stock = int(inventory["stock_status"].astype(str).str.contains(
+    "low|reorder|out", case=False
+).sum())
 
-stores = ["All"] + sorted(inventory["store_id"].unique().tolist())
-selected_store = st.sidebar.selectbox("Select Store", stores)
-
-items = ["All"] + sorted(inventory["item_id"].unique().tolist())
-selected_item = st.sidebar.selectbox("Select Product", items)
-
-filtered = inventory.copy()
-
-if selected_store != "All":
-    filtered = filtered[filtered["store_id"] == selected_store]
-
-if selected_item != "All":
-    filtered = filtered[filtered["item_id"] == selected_item]
-
-# KPI SECTION
-total_products = len(filtered)
-reorder_count = (filtered["stock_status"] == "REORDER NOW").sum()
-total_order = filtered["recommended_order"].sum()
-avg_demand = filtered["avg_daily_demand"].mean()
-
-c1, c2, c3, c4 = st.columns(4)
-
+c1, c2, c3 = st.columns(3)
 c1.metric("Products Monitored", f"{total_products:,}")
-c2.metric("Products to Reorder", f"{reorder_count:,}")
-c3.metric("Recommended Units", f"{total_order:,.0f}")
-c4.metric("Average Daily Demand", f"{avg_demand:.1f}")
+c2.metric("Recommended Units to Order", f"{total_orders:,}")
+c3.metric("Products Requiring Attention", f"{low_stock:,}")
 
 st.divider()
 
-# INVENTORY INTELLIGENCE
+# Forecast
+st.subheader("📊 Demand Forecast")
+
+forecast["date"] = pd.to_datetime(forecast["date"])
+
+fig = px.line(
+    forecast,
+    x="date",
+    y=["Actual", "Predicted", "Lower", "Upper"],
+    labels={"value": "Units Sold", "date": "Date", "variable": "Series"},
+    template="plotly_dark"
+)
+fig.update_layout(
+    paper_bgcolor="#0b1220",
+    plot_bgcolor="#0b1220",
+    legend_title="Forecast"
+)
+st.plotly_chart(fig, use_container_width=True)
+
+st.caption("The shaded-range equivalent is represented by the lower and upper 80% prediction bounds.")
+
+st.divider()
+
+# Inventory
 st.subheader("📦 Inventory Intelligence")
 
-left, right = st.columns(2)
-
-with left:
-    status_counts = filtered["stock_status"].value_counts().reset_index()
+if "stock_status" in inventory.columns:
+    status_counts = inventory["stock_status"].value_counts().reset_index()
     status_counts.columns = ["Status", "Products"]
 
-    fig = px.pie(
-        status_counts,
-        names="Status",
-        values="Products",
-        hole=0.55,
-        title="Inventory Health"
-    )
-    fig.update_layout(template="plotly_dark")
-    st.plotly_chart(fig, use_container_width=True)
+    left, right = st.columns(2)
 
-with right:
-    fig = px.bar(
-        filtered.sort_values("recommended_order", ascending=False).head(10),
-        x="item_id",
-        y="recommended_order",
-        color="stock_status",
-        title="Top 10 Recommended Restocking Quantities"
-    )
-    fig.update_layout(template="plotly_dark", xaxis_title="Product")
-    st.plotly_chart(fig, use_container_width=True)
+    with left:
+        fig = px.pie(
+            status_counts,
+            names="Status",
+            values="Products",
+            hole=0.55,
+            template="plotly_dark"
+        )
+        st.plotly_chart(fig, use_container_width=True)
 
-st.subheader("Restocking Recommendations")
-
-st.dataframe(
-    filtered.sort_values("recommended_order", ascending=False),
-    use_container_width=True,
-    hide_index=True
-)
+    with right:
+        st.markdown("#### Inventory Recommendations")
+        st.dataframe(
+            inventory.sort_values("recommended_order", ascending=False),
+            use_container_width=True,
+            hide_index=True
+        )
 
 st.divider()
 
-# FORECASTING
-st.subheader("🔮 Demand Forecasting")
+# Model comparison
+st.subheader("🤖 Model Performance Comparison")
 
-forecast_view = predictions.copy()
+st.dataframe(comparison, use_container_width=True, hide_index=True)
 
-if selected_store != "All":
-    forecast_view = forecast_view[
-        forecast_view["store_id"] == selected_store
-    ]
+best_model = comparison.sort_values("WMAPE (%)").iloc[0]
 
-if selected_item != "All":
-    forecast_view = forecast_view[
-        forecast_view["item_id"] == selected_item
-    ]
-
-if not forecast_view.empty:
-    forecast_view["date"] = pd.to_datetime(forecast_view["date"])
-
-    series = forecast_view.groupby("date").agg(
-        Actual=("sales", "sum"),
-        Predicted=("predicted_sales", "sum"),
-        Lower=("lower_80", "sum"),
-        Upper=("upper_80", "sum")
-    ).reset_index()
-
-    fig = px.line(
-        series,
-        x="date",
-        y=["Actual", "Predicted", "Lower", "Upper"],
-        title="Actual vs Predicted Demand with 80% Prediction Interval"
-    )
-    fig.update_layout(template="plotly_dark")
-    st.plotly_chart(fig, use_container_width=True)
-
-else:
-    st.info("No forecast data available for this selection.")
-
-st.divider()
-
-# MODEL PERFORMANCE
-st.subheader("🧠 Model Performance")
-
-st.dataframe(
-    comparison,
-    use_container_width=True,
-    hide_index=True
+st.success(
+    f"Best performing model: {best_model['Model']} "
+    f"— WMAPE: {best_model['WMAPE (%)']:.2f}%"
 )
-
-# SHAP
-st.subheader("🔍 AI Explainability")
-
-shap_path = f"{DATA}/shap_summary.png"
-
-if os.path.exists(shap_path):
-    st.image(shap_path, caption="SHAP Feature Importance")
-else:
-    st.info("SHAP visualization not found.")
 
 st.divider()
 
 st.caption(
-    "DemandCast | AI Demand Forecasting & Inventory Intelligence | Portfolio Project"
+    "DemandCast | AI Forecasting & Inventory Decision Support | "
+    "Academic Portfolio Project"
 )
