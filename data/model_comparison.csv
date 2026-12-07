@@ -1,0 +1,6 @@
+Model,MAE,RMSE,WMAPE (%)
+Lag 7 Baseline,10.8207,16.826,35.34
+7-Day Average,9.6415,14.6399,31.49
+HistGradientBoosting,8.1662,12.574,26.67
+XGBoost,8.156,12.5176,26.64
+LSTM,9.6141,15.3951,31.4
